@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Melcro</string>
+    <string name="service_description">Lets Melcro tap and hold the joystick for you, only while Roblox is open and only after you press Start. It checks which app is in front so it never taps in other apps. Nothing is sent anywhere.</string>
+    <string name="capture_channel">Screen reading</string>
+    <string name="capture_notification">Melcro can see the screen</string>
+</resources>
