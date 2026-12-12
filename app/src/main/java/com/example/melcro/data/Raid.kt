@@ -33,6 +33,21 @@ class RaidStore(context: Context) {
         get() = raids().let { raids -> raids.firstOrNull { it.id == prefs.getLong("chosen", 0) } ?: raids.firstOrNull() }
         set(raid) = prefs.edit { putLong("chosen", raid?.id ?: 0) }
 
+    /** True the first time it's asked for [name], so a built-in raid is only ever added once. */
+    fun firstOffer(name: String): Boolean {
+        if (prefs.getBoolean("builtIn.$name", false)) return false
+        prefs.edit { putBoolean("builtIn.$name", true) }
+        return true
+    }
+
+    fun pathVersion(name: String) = prefs.getInt("pathVersion.$name", 0)
+    fun setPathVersion(name: String, version: Int) = prefs.edit { putInt("pathVersion.$name", version) }
+
+    /** The guide opens by itself until it has been read once. */
+    var guideRead: Boolean
+        get() = prefs.getBoolean("guideRead", false)
+        set(read) = prefs.edit { putBoolean("guideRead", read) }
+
     /** Best first. */
     var cards: List<String>
         get() = prefs.getString("cards", null)?.lines()?.filter { it.isNotEmpty() } ?: DEFAULT_CARDS

@@ -1,9 +1,12 @@
 package com.example.melcro
 
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.sqrt
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** A box on the game screen, in fractions of the game area so it survives a change of resolution. */
 data class Area(val left: Float, val top: Float, val right: Float, val bottom: Float) {
@@ -100,7 +103,9 @@ fun respawnButton(lines: List<List<Word>>): Spot? = lines.firstNotNullOfOrNull {
 
 /** False for "0 DPS", true for any other number, null when it can't be read. */
 fun hitting(dps: String): Boolean? =
-    Regex("""(\S+) ?DPS""").find(dps)?.groupValues?.get(1)?.let { it != "0" && !it.equals("O", true) }
+    // The sword icon in front of the number can be read as a symbol, like "&0".
+    Regex("""(\S+) ?DPS""").find(dps)?.groupValues?.get(1)?.filter { it.isLetterOrDigit() }
+        ?.let { it != "0" && !it.equals("O", true) }
 
 /** True for "Are you sure you want to respawn your character?" */
 fun asksToRespawn(lines: List<List<Word>>) = lines.flatten().any { it.text == "sure" }
@@ -163,16 +168,140 @@ fun classify(now: IntArray, on: IntArray, off: IntArray): Toggle {
     }
 }
 
-/** 0 for identical pictures, 1 for black against white. */
+/**
+ * The top left corner of the [size] x [size] square in [region] ([width] pixels wide) that looks most like [on] or
+ * [off], or null when nothing there looks like either.
+ */
+fun findToggle(region: IntArray, width: Int, on: IntArray, off: IntArray, size: Int): Pair<Int, Int>? {
+    val height = region.size / width
+    var best: Pair<Int, Int>? = null
+    var bestDifference = MAX_DIFFERENCE
+    val square = IntArray(size * size)
+    for (top in 0..height - size) for (left in 0..width - size) {
+        for (y in 0 until size) System.arraycopy(region, (top + y) * width + left, square, y * size, size)
+        val difference = min(difference(square, on), difference(square, off))
+        if (difference < bestDifference) {
+            bestDifference = difference
+            best = left to top
+        }
+    }
+    return best
+}
+
+/**
+ * 0 for identical pictures, 1 for black against white. Square pictures are compared only inside their circle, because
+ * the button is round and the ground in the corners changes from arena to arena.
+ */
 private fun difference(a: IntArray, b: IntArray): Float {
     require(a.size == b.size)
+    val side = sqrt(a.size.toFloat()).toInt()
+    val round = side * side == a.size
+    val radius = side / 2f
     var sum = 0L
-    for (i in a.indices) for (shift in intArrayOf(0, 8, 16)) {
-        sum += abs((a[i] shr shift and 0xFF) - (b[i] shr shift and 0xFF))
+    var count = 0
+    for (i in a.indices) {
+        if (round && hypot(i % side + 0.5f - radius, i / side + 0.5f - radius) > radius) continue
+        count++
+        for (shift in intArrayOf(0, 8, 16)) sum += abs((a[i] shr shift and 0xFF) - (b[i] shr shift and 0xFF))
     }
-    return sum / (a.size * 3 * 255f)
+    return sum / (count * 3 * 255f)
 }
 
 // Measured in the game: ON and OFF differ by 0.16, and the ground where the button is missing is 0.12 or more from both.
 private const val MAX_DIFFERENCE = 0.08f
 private const val CLEARLY_CLOSER = 0.6f
+
+/**
+ * The middle of each team row's number in the Teams list, row 1 first; empty without the list.
+ * The numbers are the leftmost column of light-blue digit-sized shapes. A thin first one is the 1; without
+ * it, row 1 was hidden (by Melcro's own bar) and is put one row-gap above row 2.
+ */
+fun teamRows(pixels: IntArray, width: Int): List<Pair<Int, Int>> {
+    val height = pixels.size / width
+    fun lit(i: Int): Boolean {
+        val r = pixels[i] shr 16 and 0xFF
+        val g = pixels[i] shr 8 and 0xFF
+        val b = pixels[i] and 0xFF
+        return b > 180 && g > 150 && r in 101..199 && b - r > 40
+    }
+    val seen = BooleanArray(pixels.size)
+    // One plain stack for every shape, so slower phones don't spend time making objects.
+    val stack = IntArray(pixels.size)
+    val digits = mutableListOf<IntArray>() // middle x, middle y, width, height
+    for (start in pixels.indices) {
+        if (seen[start] || !lit(start)) continue
+        var left = width; var right = 0; var top = height; var bottom = 0; var count = 0
+        var size = 0
+        stack[size++] = start
+        seen[start] = true
+        while (size > 0) {
+            val i = stack[--size]
+            val x = i % width
+            val y = i / width
+            count++
+            left = min(left, x); right = max(right, x); top = min(top, y); bottom = max(bottom, y)
+            for (n in intArrayOf(if (x > 0) i - 1 else -1, if (x < width - 1) i + 1 else -1, i - width, i + width)) {
+                if (n in pixels.indices && !seen[n] && lit(n)) { seen[n] = true; stack[size++] = n }
+            }
+        }
+        val w = right - left + 1
+        val h = bottom - top + 1
+        if (h in height * 15 / 1000..height * 35 / 1000 && w * 10 in h * 2..h * 9 && count * 100 > 15 * w * h) {
+            digits += intArrayOf((left + right) / 2, (top + bottom) / 2, w, h)
+        }
+    }
+    val column = digits.sortedBy { it[0] }.firstNotNullOfOrNull { first ->
+        digits.filter { abs(it[0] - first[0]) <= 3 && abs(it[3] - first[3]) <= 2 }.takeIf { it.size >= 3 }
+    }?.sortedBy { it[1] } ?: return emptyList()
+    val rows = column.map { it[0] to it[1] }
+    if (column[0][2] * 2 < column[0][3]) return rows
+    return listOf(rows[0].first to 2 * rows[0].second - rows[1].second) + rows
+}
+
+/**
+ * Which of [rows] (their numbers' centres, in [pixels]) has the green tick of the chosen team, or null.
+ * The tick sits right of the champions, about 4.2 row heights from the number on any screen size.
+ */
+fun tickedRow(pixels: IntArray, width: Int, rows: List<Pair<Int, Int>>): Int? {
+    if (rows.size < 2) return null
+    val gap = rows[1].second - rows[0].second
+    val counts = rows.map { (x, y) ->
+        var count = 0
+        for (py in y - gap / 4..y + gap / 4) for (px in x + gap * 4..x + gap * 45 / 10) {
+            if (px !in 0 until width || py * width + px !in pixels.indices) continue
+            val c = pixels[py * width + px]
+            val r = c shr 16 and 0xFF
+            val g = c shr 8 and 0xFF
+            val b = c and 0xFF
+            // Loose enough for the tick dimmed under the VICTORY banner.
+            if (g > 110 && g - r > 50 && g - b > 50) count++
+        }
+        count
+    }
+    val best = counts.indices.maxBy { counts[it] }
+    return best.takeIf { counts[it] > gap * gap / 200 }
+}
+
+/** Where the player stands on the screen in a raid, below the middle because the camera looks down at them. */
+val PLAYER = Spot(0.5f, 0.62f)
+
+/**
+ * How many degrees right of straight ahead the nearest enemy is, from the names in [words], or null without one.
+ * An enemy is a capitalised name that isn't in [team] and stands apart from the player, where the champions stay.
+ * [shape] is the screen's width over its height, so that the angle is the real one on the screen.
+ */
+fun enemyAngle(words: List<Word>, team: Set<String>, shape: Float, player: Spot = PLAYER): Target? {
+    fun across(word: Word) = (word.at.x - player.x) * shape
+    fun ahead(word: Word) = player.y - word.at.y
+    return words
+        .filter { word -> word.text.first().isUpperCase() && word.text.count { it.isLetter() } >= 3 && !isAnyOf(word.text, team) }
+        .filter { hypot(across(it), ahead(it)) > APART }
+        .minByOrNull { hypot(across(it), ahead(it)) }
+        ?.let { Target(it.text, Math.toDegrees(atan2(across(it), ahead(it)).toDouble()).toFloat(), hypot(across(it), ahead(it))) }
+}
+
+/** An enemy's name, how many degrees right of straight ahead it is, and how far from the player in screen heights. */
+data class Target(val name: String, val angle: Float, val distance: Float) {
+    override fun toString() = "$name, ${angle.roundToInt()}°"
+}
+private const val APART = 0.15f

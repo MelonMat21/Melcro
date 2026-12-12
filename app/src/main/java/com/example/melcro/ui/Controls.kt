@@ -32,6 +32,9 @@ class Controls(
         gravity = Gravity.CENTER
         width = dp(130)
         minHeight = dp(48)
+        // A taller bar would cover more of the game; the log keeps the whole line.
+        maxLines = 2
+        ellipsize = android.text.TextUtils.TruncateAt.END
         setPadding(dp(12), 0, dp(12), 0)
     }
 

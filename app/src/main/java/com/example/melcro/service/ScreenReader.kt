@@ -67,6 +67,19 @@ class ScreenReader(private val store: Store) {
         return classify(picture.sample(), on.sample(), off.sample())
     }
 
+    /** Where in [picture] the toggle is, as the fraction of its width and height of the top left corner. */
+    fun findToggle(picture: Bitmap, toggleWidth: Float, toggleHeight: Float): Pair<Float, Float>? {
+        val on = store.reference(Toggle.ON) ?: return null
+        val off = store.reference(Toggle.OFF) ?: return null
+        // Shrunk so that the toggle is SAMPLE pixels wide, like the samples it's compared with.
+        val width = (picture.width * SAMPLE / toggleWidth).toInt()
+        val height = (picture.height * SAMPLE / toggleHeight).toInt()
+        val pixels = IntArray(width * height)
+        picture.scale(width, height).getPixels(pixels, 0, width, 0, 0, width, height)
+        val (left, top) = findToggle(pixels, width, on.sample(), off.sample(), SAMPLE) ?: return null
+        return left.toFloat() / width to top.toFloat() / height
+    }
+
     /** Every line of words in [picture], and where in the picture each word is. */
     suspend fun words(picture: Bitmap): List<List<Word>> = suspendCancellableCoroutine { done ->
         recognizer.process(InputImage.fromBitmap(picture, 0))

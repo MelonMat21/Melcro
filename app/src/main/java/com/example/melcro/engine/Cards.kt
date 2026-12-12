@@ -17,6 +17,15 @@ fun matchName(read: String, names: List<String>): String? {
     return close.singleOrNull { it.second == best }?.first
 }
 
+/** True when [read] is one of [names], or a misreading of one, or two of them run together. */
+fun isAnyOf(read: String, names: Collection<String>): Boolean {
+    val text = letters(read)
+    if (text.isEmpty()) return false
+    return names.map(::letters).filter { it.length >= 3 }.any { name ->
+        text in name || name in text || distance(text, name) <= name.length / 3
+    }
+}
+
 private fun letters(text: String) = text.lowercase().filter { it.isLetter() }
 
 /** How many letters have to be added, removed or changed to turn [a] into [b]. */

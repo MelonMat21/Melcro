@@ -84,11 +84,61 @@ class CalibrationTest {
         val covered = IntArray(16) { 0xFFFFFFFF.toInt() }
         val halfway = IntArray(16) { if (it % 2 == 0) green[it] else grey[it] }
         assertEquals(Toggle.UNKNOWN, classify(covered, on = green, off = grey))
+        // The grey square hidden in a white strip is found where it is.
+        val strip = IntArray(10 * 4) { 0xFFFFFF }.also { for (y in 1..2) for (x in 6..7) it[y * 10 + x] = grey[0] }
+        assertEquals(6 to 1, findToggle(strip, 10, on = IntArray(4) { green[0] }, off = IntArray(4) { grey[0] }, size = 2))
         assertEquals(Toggle.UNKNOWN, classify(halfway, on = green, off = grey))
         // The dark card screen without a button: 0.12 from OFF, as measured in the game.
         val darkGround = IntArray(16) { 0xFF414141.toInt() }
         assertEquals(Toggle.UNKNOWN, classify(darkGround, on = green, off = grey))
         assertEquals(Toggle.UNKNOWN, classify(green, on = green, off = green))
+    }
+
+    @Test
+    fun pointsAtTheNearestEnemy() {
+        val team = setOf("Solo", "Hunter")
+        fun word(text: String, x: Float, y: Float) = Word(text, Spot(x, y))
+        // Straight ahead, from the real screenshot: Bound Spirit far up the street, the champions around the player.
+        val ahead = enemyAngle(listOf(word("Solo", 0.5f, 0.6f), word("Bound", 0.51f, 0.36f), word("x2", 0.5f, 0.3f)), team, 2.22f)!!
+        assertEquals("Bound", ahead.name)
+        assertEquals(5f, ahead.angle, 5f)
+        // A misread champion name above the team is still the team: "Hunser" and "SoloHunter" aren't enemies.
+        assertEquals(null, enemyAngle(listOf(word("Hunser", 0.55f, 0.4f), word("SoloHunter", 0.45f, 0.4f)), team, 2.22f))
+        // To the right: 90 degrees. Champions and words close to the player are never targets.
+        assertEquals(90f, enemyAngle(listOf(word("Bud", 0.7f, 0.62f), word("Hunter", 0.9f, 0.62f)), team, 2.22f)!!.angle, 1f)
+        assertEquals(null, enemyAngle(listOf(word("Hunter", 0.5f, 0.3f), word("Slow", 0.52f, 0.6f)), team, 2.22f))
+    }
+
+    @Test
+    fun findsTheTickedTeam() {
+        fun ticked(file: String): Int? {
+            val image = javax.imageio.ImageIO.read(javaClass.classLoader!!.getResource(file))
+            val pixels = image.getRGB(0, 0, image.width, image.height, null, 0, image.width)
+            // The rows are looked for where the app looks, in the second quarter of the screen.
+            val left = image.width / 4
+            val part = image.getRGB(left, 0, image.width / 4, image.height, null, 0, image.width / 4)
+            val rows = teamRows(part, image.width / 4).map { (x, y) -> x + left to y }
+            return tickedRow(pixels, image.width, rows)
+        }
+        assertEquals(0, ticked("team1_ticked.png"))
+        assertEquals(1, ticked("team2_ticked.png"))
+    }
+
+    @Test
+    fun findsTheTeamRows() {
+        val blue = 0xFF9FCEEC.toInt()
+        // 100 x 1000 picture with digits 20 tall at x 30: a thin 1, then 2 to 4 wider. Wider light blue elsewhere is ignored.
+        fun picture(withOne: Boolean) = IntArray(100 * 1000).also { p ->
+            fun box(left: Int, top: Int, w: Int, h: Int) { for (y in top until top + h) for (x in left until left + w) p[y * 100 + x] = blue }
+            if (withOne) box(28, 190, 4, 20)
+            for (row in 1..3) box(25, 190 + row * 100, 10, 20)
+            box(60, 500, 30, 20)
+        }
+        val rows = listOf(29 to 199, 29 to 299, 29 to 399, 29 to 499)
+        assertEquals(rows.map { it.second }, teamRows(picture(true), 100).map { it.second })
+        // Row 1 covered: it's put one gap above row 2.
+        assertEquals(rows.map { it.second }, teamRows(picture(false), 100).map { it.second })
+        assertEquals(emptyList<Pair<Int, Int>>(), teamRows(IntArray(100 * 1000), 100))
     }
 
     @Test
@@ -121,7 +171,7 @@ class CalibrationTest {
 
     @Test
     fun zeroDamageMeansNotHitting() {
-        for (zero in listOf("0 DPS", "/ 0 DPS", "O DPS", "\\ 0DPS")) assertEquals(false, hitting(zero))
+        for (zero in listOf("0 DPS", "/ 0 DPS", "O DPS", "\\ 0DPS", "&O DPS Stage f", "✔0 DPS")) assertEquals(false, hitting(zero))
         for (some in listOf("208 DPS", "/ 5 DPS", "10 DPS", "/ 1,200 DPS")) assertEquals(true, hitting(some))
         for (other in listOf("", "Store", "0")) assertNull(hitting(other))
     }

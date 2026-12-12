@@ -117,9 +117,10 @@ class MacroService : AccessibilityService() {
             }
             if (controls?.keepClearOf(boxes) != true) return@launchRun "The bar covers a counter"
             log.add("Starting ${raid.name}")
-            val live = LiveGame(store, reader, runner, { CaptureService.grab()?.cropToGame() }, ::isReady) {
-                performGlobalAction(GLOBAL_ACTION_BACK)
-            }
+            val live = LiveGame(
+                store, reader, runner, { CaptureService.grab()?.cropToGame() }, ::isReady,
+                back = { performGlobalAction(GLOBAL_ACTION_BACK) }, log = log::add,
+            )
             try {
                 RaidEngine(raid, { raids.path(raid, it) }, raids.cards, live) {
                     running = it

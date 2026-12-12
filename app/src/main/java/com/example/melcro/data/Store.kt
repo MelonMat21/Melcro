@@ -12,11 +12,22 @@ import java.io.InputStream
 /** Saved boxes, screenshots and reference pictures. All of it stays in the app's private storage. */
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("calibration", Context.MODE_PRIVATE)
+    private val options = context.getSharedPreferences("options", Context.MODE_PRIVATE)
     private val shotDir = File(context.filesDir, "shots")
     private val referenceDir = File(context.filesDir, "references")
 
     /** True until anything has been marked. */
     val isNew get() = prefs.all.isEmpty()
+
+    /** Switch to Team 2 (a Generous team) for the chest, and back to Team 1 for the fight. */
+    /** Saved, so that a run stopped between the two switches still puts Team 1 back on when it starts again. */
+    var onGenerousTeam: Boolean
+        get() = options.getBoolean("onGenerousTeam", false)
+        set(on) = options.edit { putBoolean("onGenerousTeam", on) }
+
+    var generousTeam: Boolean
+        get() = options.getBoolean("generousTeam", false)
+        set(on) = options.edit { putBoolean("generousTeam", on) }
 
     fun area(mark: Mark): Area? = prefs.getString(mark.name, null)?.let(Area::load) ?: mark.default
 

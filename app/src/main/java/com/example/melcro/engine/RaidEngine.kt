@@ -1,5 +1,7 @@
 package com.example.melcro
 
+import kotlin.math.abs
+
 data class Counters(val section: Counter?, val enemies: Counter?)
 
 /** What the screen between two stages shows. The names are as read, so they can contain mistakes. */
@@ -33,7 +35,7 @@ interface Game {
     suspend fun hitting(): Boolean?
 
     /** Call this at the start of every stage and of the boss, where the game makes the camera look forward. */
-    fun newArena()
+    fun newArena(turn: Float = 0f)
 
     /**
      * Puts the character back at the start of the stage. The camera then always looks the same way, and [turn] is how
@@ -41,6 +43,15 @@ interface Game {
      * Throws [Stuck] if that isn't possible.
      */
     suspend fun respawn(turn: Float)
+
+    /** Remembers the names of the champions, at the start of a raid where no enemy is near yet. */
+    suspend fun learnTeam() {}
+
+    /** Waits for the raid's start countdown to end, at most [ms]. */
+    suspend fun countdown(ms: Long) = sleep(ms)
+
+    /** Walks a little toward the nearest enemy on the screen, and says which one it was. Null when there's none. */
+    suspend fun chase(): Target? = null
 }
 
 sealed interface RaidState {
@@ -117,19 +128,15 @@ class RaidEngine(
         while (true) {
             log("Boss: fighting")
             val outOfReach = reachWatch()
-            var won = false
-            val end = confirm(BOSS_MS) {
-                val result = game.won()
-                if (result != null) {
-                    won = result
-                    return@confirm Fight.OVER
-                }
+            // Gives the result itself, so that both looks have to agree on won or lost.
+            val end = confirm<Any>(BOSS_MS) {
+                game.won()?.let { return@confirm it }
                 keepAttacking()
                 Fight.OUT_OF_REACH.takeIf { respawns < RESPAWNS && outOfReach() }
             } ?: throw Stuck("The boss fight did not end")
-            if (end == Fight.OVER) return won
+            if (end is Boolean) return end
             respawns++
-            log("Boss: out of reach, trying again from the start ($respawns of $RESPAWNS)")
+            log("Boss: out of reach, restart $respawns/$RESPAWNS")
             awaitReady()
             game.respawn(raid.bossTurn.toFloat())
             walk(Raid.BOSS)
@@ -145,7 +152,8 @@ class RaidEngine(
             log("The game says ${first.total} sections, but this raid is set to $sections")
         }
         log("In the raid")
-        game.sleep(RAID_START_MS)
+        game.countdown(RAID_START_MS)
+        game.learnTeam()
         return RaidState.InSection(1, 1)
     }
 
@@ -154,12 +162,14 @@ class RaidEngine(
         val name = "Stage $stage, section $section"
         log(name)
         awaitReady()
-        if (section == 1) game.newArena()
+        if (section == 1) game.newArena(startTurn(raid).toFloat())
         walk(section)
         log("$name: fighting")
         val start = game.now()
         var fewest = Int.MAX_VALUE
         var respawns = 0
+        var chases = 0
+        var last: Target? = null
         var outOfReach = reachWatch()
         while (true) {
             // Fewer enemies earn it more time. Gives their number, so that both looks have to see the same one.
@@ -182,12 +192,32 @@ class RaidEngine(
             }
             if (game.won() != null) throw Stuck("$name: the raid ended")
             // On some phones the game covers its own enemy counter, so there only the damage shows that a fight goes on.
-            if (fewest == Int.MAX_VALUE && game.now() - start < STAGE_TIME_MS && fight == null && game.hitting() == true) continue
+            // Two looks, because one unreadable number or a moment without damage says nothing.
+            if (fewest == Int.MAX_VALUE && game.now() - start < STAGE_TIME_MS && fight == null &&
+                confirm(BUTTON_MS) { true.takeIf { game.hitting() == true } } != null
+            ) continue
+            // Paths drift a little, so first the enemies are walked to wherever they can be seen.
+            // Chasing checks for the card screen itself, so it also helps in the last section.
+            val chased = if (chases < CHASES) game.chase() else null
+            // Walking straight at an enemy keeps it at the same angle, so only the same angle and no closer means something
+            // is in the way: only a restart, from the exact start, gets around it. Names are misread too often to compare.
+            val blocked = chased != null && last != null &&
+                abs(chased.angle - last.angle) <= BLOCKED_DEGREES && chased.distance > last.distance - CLOSER
+            last = chased
+            if (chased != null && blocked) log("$name: blocked at $chased")
+            if (chased != null && !blocked) {
+                chases++
+                log("$name: to $chased")
+                outOfReach = reachWatch()
+                continue
+            }
             if (respawns < RESPAWNS && !cardsMayBeUp(section)) {
                 respawns++
-                log("$name: stuck, trying again from the start ($respawns of $RESPAWNS)")
+                chases = 0
+                last = null
+                log("$name: stuck, restart $respawns/$RESPAWNS")
                 awaitReady()
-                game.respawn(raid.stageTurn.toFloat())
+                game.respawn((raid.stageTurn + startTurn(raid)).toFloat())
                 (1..section).forEach { walk(it) }
                 outOfReach = reachWatch()
                 continue
@@ -312,7 +342,11 @@ class RaidEngine(
             val seen = look()
             if (seen != null && seen == last) return seen
             last = seen
-            game.sleep(POLL_MS)
+            // Something new is checked again at once. Otherwise the pause follows the phone: a look that took long
+            // means a slow phone, which gets the longer pause.
+            val took = game.now() - start
+            // A slow phone always gets the full pause, so that it isn't kept busy in long fights.
+            game.sleep(if (seen != null && took < POLL_MS) QUICK_MS else took.coerceIn(QUICK_MS, POLL_MS))
             left -= game.now() - start
         }
         // A slow phone may only manage one look in time, and what it saw still deserves the second one.
@@ -324,12 +358,17 @@ class RaidEngine(
     companion object {
         const val STAGES = 3
         private const val POLL_MS = 400L
+        private const val QUICK_MS = 100L
+        private const val CHASES = 6
         private const val TOGGLE_MS = 1_500L
         private const val RAID_MS = 120_000L
         private const val RAID_START_MS = 5_000L
         private const val FIGHT_MS = 45_000L
         private const val IDLE_MS = 7_000L
         private const val RESPAWNS = 6
+        // In screen heights: a walk toward an enemy that gets it no closer than this was blocked.
+        private const val CLOSER = 0.02f
+        private const val BLOCKED_DEGREES = 10
         private const val MAX_LOST = 3
 
         // The game gives every stage and the boss 5 minutes.

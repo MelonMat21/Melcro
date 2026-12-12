@@ -65,7 +65,7 @@ class RaidEngineTest {
         override suspend fun respawn(turn: Float) { respawns++ }
         override suspend fun hitting(): Boolean? = true
         var arenas = 0
-        override fun newArena() {
+        override fun newArena(turn: Float) {
             assertTrue("not at the start of a stage", left || section == 1)
             arenas++
         }
@@ -210,6 +210,27 @@ class RaidEngineTest {
         assertTrue(stuck(game).startsWith("Stage 1, section 1: nothing changed for 45 s"))
         assertEquals(6, game.respawns)
         assertEquals(7, game.walks.size)
+    }
+
+    @Test
+    fun respawnsAtOnceWhenTheWalkToAnEnemyIsBlocked() {
+        var chases = 0
+        val game = object : FakeGame() {
+            override suspend fun sleep(ms: Long) {
+                if (stage == 1 && section == 2 && respawns == 0) time += ms else super.sleep(ms)
+            }
+            override suspend fun chase(): Target? =
+                if (stage == 1 && section == 2 && respawns == 0) Target("Curse", (chases++ % 2).toFloat(), 0.5f) else null
+            override suspend fun play(step: Step) {
+                val ms = (step as Step.Move).ms
+                if (ms.toInt() == Raid.BOSS) return super.play(step)
+                if (ms.toInt() == section + 1) { section++; enemies = 3 }
+            }
+        }
+        run(game)
+        assertEquals(1, game.respawns)
+        // The first walk toward it, then the second finds it at the same angle.
+        assertEquals(2, chases)
     }
 
     @Test
@@ -428,6 +449,59 @@ class RaidEngineTest {
         val reason = stuck(game)
         assertTrue(reason, reason.startsWith("Lost 3 raids in a row. Last problem: "))
         assertTrue(reason, "\"Brand New\"" in reason)
+    }
+
+    @Test
+    fun walkingStraightAtACloserEnemyIsNotBlocked() {
+        var chases = 0
+        val game = object : FakeGame() {
+            override suspend fun sleep(ms: Long) {
+                if (stage == 1 && section == 2 && respawns == 0 && chases < 3) time += ms else super.sleep(ms)
+            }
+            // Straight ahead each time, and closer after every walk.
+            override suspend fun chase(): Target? =
+                if (stage == 1 && section == 2 && respawns == 0) Target("Curse", 0f, 0.5f - 0.1f * chases++) else null
+            override suspend fun play(step: Step) {
+                val ms = (step as Step.Move).ms
+                if (ms.toInt() == Raid.BOSS) return super.play(step)
+                if (ms.toInt() == section + 1) { section++; enemies = 3 }
+            }
+        }
+        run(game)
+        assertEquals(0, game.respawns)
+        assertEquals(3, chases)
+    }
+
+    @Test
+    fun oneLostLookDoesNotTurnAWinIntoALoss() {
+        var looks = 0
+        val game = object : FakeGame() {
+            override suspend fun won(): Boolean? = if (bossWalks > 0) looks++ != 1 else null
+        }
+        run(game)
+        assertEquals("Raids won: 1, lost: 0", log.last())
+    }
+
+    @Test
+    fun oneBadDamageLookDoesNotRestartAFight() {
+        // Without an enemy counter, only one look at the 45 s check fails.
+        for (bad in listOf<Boolean?>(null, false)) {
+            var start = -1L
+            var used = false
+            val game = object : FakeGame() {
+                override suspend fun counters() = Counters(Counter(if (time < 100_000) 1 else 2, SECTIONS), null)
+                override suspend fun hitting(): Boolean? {
+                    if (start < 0) start = time
+                    if (!used && time - start >= 45_000) { used = true; return bad }
+                    return true
+                }
+                override suspend fun respawn(turn: Float) = throw Stuck("respawned at $time")
+                override suspend fun won(): Boolean? = null
+                override suspend fun play(step: Step) { if (time > 100_000) throw Retried() }
+            }
+            run(game)
+            assertTrue("$bad", used)
+        }
     }
 
     private companion object {

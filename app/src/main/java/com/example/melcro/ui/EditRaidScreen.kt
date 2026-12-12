@@ -94,5 +94,7 @@ fun importRecordings(context: Context, store: RaidStore, files: List<Uri>): Stri
         }
     }
     val raid = store.import(found)
-    return "Added \"${raid.name}\" with ${found.keys.sorted().joinToString { Raid.partName(it) }}."
+    // The way forward after a reset differs per raid, and the default only fits Marines.
+    return "Added \"${raid.name}\" with ${found.keys.sorted().joinToString { Raid.partName(it) }}. " +
+        "Before you play it, set its way forward after a reset in Edit raid."
 }

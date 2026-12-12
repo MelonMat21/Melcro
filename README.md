@@ -6,10 +6,12 @@ Works with **Anime Champions X**: Fire Clan and Ant Hive, tested on Tier 1.
 
 ## Install
 
-1. On your phone, download `Melcro-1.0.apk` from Releases and open it. Android warns about unknown sources, because it's not from the Play Store.
+1. On your phone, download `Melcro-1.1.apk` from Releases and open it. Android warns about unknown sources, because it's not from the Play Store.
 2. Open Melcro, pick Anime Champions X and then a raid.
 3. Turn on **Touch control** and **Screen reading**. If Android says the setting is restricted, open Melcro's App info, tap the three dots and choose "Allow restricted settings".
 4. Follow the steps on that page, then press **Start** on the floating bar at the beginning of the raid.
+
+New here? The [raid guide](GUIDE.md) has a full checklist.
 
 Needs Android 9 or newer. Phones with a 20:9 screen (like 2400 x 1080) are set up already. On other screens, Melcro says what to mark in Calibrate first.
 

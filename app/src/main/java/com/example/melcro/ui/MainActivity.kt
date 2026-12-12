@@ -71,12 +71,13 @@ class MainActivity : ComponentActivity() {
                     val capturing by CaptureService.running.collectAsState()
                     BackHandler(page != Page.GAMES) { open(page.parent) }
                     val goBack = { open(page.parent) }
+                    var generous by remember { mutableStateOf(store.generousTeam) }
                     when (page) {
                         Page.GAMES -> GamesScreen(remember(resumes) { raids.raids().size }) { open(Page.MACROS) }
                         Page.MACROS -> MacrosScreen(
                             raids,
                             resumes,
-                            play = { raids.chosen = it; open(Page.PLAY) },
+                            play = { raids.chosen = it; open(if (raids.guideRead) Page.PLAY else Page.GUIDE) },
                             edit = { raids.chosen = it; open(Page.EDIT) },
                             calibrate = { open(Page.CALIBRATE) },
                             cards = { open(Page.CARDS) },
@@ -95,10 +96,14 @@ class MainActivity : ComponentActivity() {
                                 openSettings = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                                 openRoblox = packageManager.getLaunchIntentForPackage(ROBLOX)
                                     ?.let { { startActivity(it) } },
+                                generous = generous,
+                                setGenerous = { generous = it; store.generousTeam = it },
+                                guide = { open(Page.GUIDE) },
                                 edit = { open(Page.EDIT) },
                                 close = goBack,
                             )
                         }
+                        Page.GUIDE -> GuideScreen(done = { raids.guideRead = true; open(Page.PLAY) }, close = goBack)
                         Page.EDIT -> EditRaidScreen(raids, deleted = { open(Page.MACROS) }, close = goBack)
                         Page.CALIBRATE -> CalibrationScreen(store, reader, resumes, goBack)
                         Page.CARDS -> CardsScreen(raids, goBack)
@@ -110,11 +115,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { GAMES, MACROS, PLAY, EDIT, CALIBRATE, CARDS, LOG }
+private enum class Page { GAMES, MACROS, GUIDE, PLAY, EDIT, CALIBRATE, CARDS, LOG }
 
 private val Page.parent
     get() = when (this) {
         Page.GAMES, Page.MACROS -> Page.GAMES
         Page.EDIT -> Page.PLAY
-        Page.PLAY, Page.CALIBRATE, Page.CARDS, Page.LOG -> Page.MACROS
+        Page.GUIDE, Page.PLAY, Page.CALIBRATE, Page.CARDS, Page.LOG -> Page.MACROS
     }

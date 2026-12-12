@@ -22,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -103,6 +104,9 @@ fun PlayScreen(
     toggleCapture: () -> Unit,
     openSettings: () -> Unit,
     openRoblox: (() -> Unit)?,
+    generous: Boolean,
+    setGenerous: (Boolean) -> Unit,
+    guide: () -> Unit,
     edit: () -> Unit,
     close: () -> Unit,
 ) = ScreenPage(raid?.name ?: "No raid", close) {
@@ -125,6 +129,18 @@ fun PlayScreen(
     Text("2. Open ${raid?.name ?: "the raid"} in the raid menu and turn \"With key\" off.")
     Text("3. Start the raid, then press Start on the floating bar right away.")
     Text("4. Keep the phone on a charger and don't switch apps. Melcro repeats the raid until you press Stop.")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Generous team for the chest", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Switches to Team 2 before the chest and back to Team 1 for the next raid. Set up both teams in " +
+                    "Champions > Teams first, and keep Team 1 on when you start. Measured on 20:9 phones only.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        Switch(generous, setGenerous)
+    }
+    LinkButton("Read the full guide", guide)
 
     if (openRoblox != null) {
         Button(openRoblox, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = connected && capturing) {
